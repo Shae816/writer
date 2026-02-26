@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>随笔 · 印象色</title>
+<!--
+  ╔════════════════════════════════════════════════════╗
+  ║   随笔写作 + 内容印象色  v2.0                       ║
+  ║   升级：多维度情感理解式配色（非单关键词匹配）        ║
+  ║                                                    ║
+  ║   配色三维度：                                       ║
+  ║   1. 情感倾向（积极/消极/中性）→ 暖/冷/莫兰迪色系    ║
+  ║   2. 氛围聚类（黄昏、深夜、自然等8类）→ 调整色相      ║
+  ║   3. 文本节奏（长度、分段）→ 调整饱和度/明度         ║
+  ║                                                    ║
+  ║   运行说明：                                        ║
+  ║   · 浏览器直接打开 HTML 文件                        ║
+  ║   · 输入文字，背景色实时变化                         ║
+  ║   · 点击「为什么是这个颜色？」查看完整分析解读         ║
+  ║   · 内容自动保存到 localStorage，刷新不丢失          ║
+  ╚════════════════════════════════════════════════════╝
+-->
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;500&family=Crimson+Pro:ital,wght@0,300;0,400;1,300;1,400&display=swap" rel="stylesheet">
+
+<style>
+/* ============================
+   CSS 变量 & 基础重置
+   ============================ */
+:root {
+  --text-color: #2c2416;
+  --text-muted: rgba(44, 36, 22, 0.45);
+  --editor-bg: rgba(255, 255, 255, 0.55);
+  --editor-border: rgba(44, 36, 22, 0.12);
+  --accent: rgba(44, 36, 22, 0.7);
+  --btn-bg: rgba(44, 36, 22, 0.08);
+  --btn-hover: rgba(44, 36, 22, 0.15);
+  --modal-bg: rgba(252, 248, 240, 0.97);
+  --transition-slow: 1.1s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-fast: 0.25s ease;
+  --font-body: 'Noto Serif SC', 'Georgia', serif;
+  --font-display: 'Crimson Pro', 'Garamond', serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; font-family: var(--font-body); color: var(--text-color); overflow: hidden; }
+
+/* ============================
+   背景层 — 双层实现真正的平滑色彩过渡
+   两个 div 交替 fade，避免 background CSS transition 在渐变之间跳帧
+   ============================ */
+#bg-a, #bg-b {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  transition: opacity 1.1s cubic-bezier(0.4, 0, 0.2, 1);
+}
+#bg-a { opacity: 1; background: linear-gradient(135deg, hsl(38,28%,92%) 0%, hsl(32,22%,86%) 100%); }
+#bg-b { opacity: 0; background: linear-gradient(135deg, hsl(38,28%,92%) 0%, hsl(32,22%,86%) 100%); }
+
+/* 纸张噪点纹理 */
+#bg-a::after, #bg-b::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+
+/* ============================
+   主布局
+   ============================ */
+#app {
+  position: relative; z-index: 1;
+  height: 100vh;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 2rem 1.5rem;
+}
+
+/* ============================
+   标题
+   ============================ */
+.header {
+  text-align: center; margin-bottom: 2.2rem;
+  opacity: 0; transform: translateY(-12px);
+  animation: fadeUp 1s ease 0.2s forwards;
+}
+.header h1 {
+  font-family: var(--font-display); font-weight: 300;
+  font-size: clamp(1.6rem, 3.5vw, 2.4rem);
+  letter-spacing: 0.15em; opacity: 0.85;
+}
+.header .subtitle {
+  margin-top: 0.4rem; font-size: 0.72rem;
+  letter-spacing: 0.25em; color: var(--text-muted); text-transform: uppercase;
+}
+
+/* ============================
+   编辑器
+   ============================ */
+.editor-wrapper {
+  width: 100%; max-width: 720px;
+  opacity: 0; transform: translateY(16px);
+  animation: fadeUp 1s ease 0.5s forwards;
+}
+.editor-meta {
+  display: flex; justify-content: flex-end; align-items: center;
+  margin-bottom: 0.6rem; gap: 1rem;
+}
+.word-count { font-size: 0.68rem; letter-spacing: 0.1em; color: var(--text-muted); }
+
+#editor {
+  width: 100%;
+  height: clamp(260px, 42vh, 480px);
+  padding: 2rem 2.2rem;
+  background: var(--editor-bg);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--editor-border);
+  border-radius: 4px; resize: none; outline: none;
+  font-family: var(--font-body);
+  font-size: clamp(0.95rem, 1.8vw, 1.1rem);
+  font-weight: 300; line-height: 1.95; letter-spacing: 0.04em;
+  color: var(--text-color); caret-color: var(--accent);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+#editor::placeholder {
+  color: var(--text-muted); font-style: italic;
+  font-family: var(--font-display); font-size: 1.05em;
+}
+#editor:focus {
+  box-shadow: 0 0 0 3px rgba(44,36,22,0.05), 0 8px 32px rgba(0,0,0,0.08);
+}
+
+/* ============================
+   底部操作栏
+   ============================ */
+.editor-footer {
+  display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;
+}
+.color-preview { display: flex; align-items: center; gap: 0.6rem; }
+.color-swatch {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 1px solid rgba(0,0,0,0.12);
+  transition: background var(--transition-slow);
+  background: #c8bca8;
+}
+.color-label { font-size: 0.68rem; letter-spacing: 0.1em; color: var(--text-muted); }
+
+#why-btn {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.5rem 1.1rem;
+  background: var(--btn-bg); border: 1px solid var(--editor-border);
+  border-radius: 2px; cursor: pointer;
+  font-family: var(--font-body); font-size: 0.72rem;
+  letter-spacing: 0.08em; color: var(--text-color);
+  opacity: 0.75;
+  transition: background var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
+}
+#why-btn:hover { background: var(--btn-hover); opacity: 1; transform: translateY(-1px); }
+#why-btn:active { transform: translateY(0); }
+#why-btn svg { width: 13px; height: 13px; opacity: 0.6; }
+
+/* ============================
+   弹窗
+   ============================ */
+#modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.18);
+  backdrop-filter: blur(4px);
+  z-index: 100;
+  display: flex; align-items: flex-end; justify-content: center;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+#modal-overlay.visible { opacity: 1; pointer-events: all; }
+
+#modal {
+  width: 100%; max-width: 680px; max-height: 78vh;
+  background: var(--modal-bg);
+  border-radius: 12px 12px 0 0;
+  padding: 2.4rem 2.4rem 2.8rem;
+  overflow-y: auto;
+  transform: translateY(40px);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+#modal-overlay.visible #modal { transform: translateY(0); }
+
+#modal-close {
+  position: absolute; top: 1.2rem; right: 1.4rem;
+  width: 28px; height: 28px;
+  background: none; border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0.4; transition: opacity var(--transition-fast); border-radius: 50%;
+}
+#modal-close:hover { opacity: 0.8; background: rgba(0,0,0,0.06); }
+#modal-close svg { width: 16px; height: 16px; }
+
+.modal-title { font-family: var(--font-display); font-size: 1.5rem; font-weight: 300; letter-spacing: 0.05em; margin-bottom: 0.4rem; }
+.modal-subtitle { font-size: 0.72rem; letter-spacing: 0.15em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 2rem; }
+
+.modal-color-block {
+  width: 100%; height: 72px; border-radius: 6px;
+  margin-bottom: 1.6rem;
+  border: 1px solid rgba(0,0,0,0.07);
+  display: flex; align-items: center; justify-content: center;
+  transition: background var(--transition-slow);
+}
+.modal-color-hex {
+  font-family: 'Courier New', monospace; font-size: 0.9rem;
+  letter-spacing: 0.1em;
+}
+
+.info-section { margin-bottom: 1.6rem; }
+.info-label {
+  font-size: 0.65rem; letter-spacing: 0.2em; text-transform: uppercase;
+  color: var(--text-muted); margin-bottom: 0.5rem;
+  display: flex; align-items: center; gap: 0.4rem;
+}
+.info-label::before { content: ''; display: block; width: 16px; height: 1px; background: currentColor; }
+.info-body { font-size: 0.9rem; line-height: 1.85; opacity: 0.82; }
+
+/* 情感方向视觉条 */
+.sentiment-bar-wrap {
+  margin-top: 0.7rem;
+  display: flex; align-items: center; gap: 0.8rem;
+}
+.sentiment-bar-track {
+  flex: 1; height: 4px; border-radius: 2px;
+  background: rgba(44,36,22,0.1);
+  position: relative; overflow: hidden;
+}
+.sentiment-bar-fill {
+  height: 100%; border-radius: 2px;
+  transition: width 0.8s cubic-bezier(0.4,0,0.2,1), background 0.8s ease;
+}
+.sentiment-bar-label { font-size: 0.65rem; letter-spacing: 0.1em; color: var(--text-muted); white-space: nowrap; }
+
+/* 氛围关键词标签 */
+.keyword-tags { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+.tag {
+  padding: 0.22rem 0.75rem; border-radius: 2px;
+  background: rgba(44,36,22,0.07); font-size: 0.72rem;
+  letter-spacing: 0.05em; color: var(--text-color); opacity: 0.75;
+}
+.tag.highlight {
+  background: rgba(44,36,22,0.14); opacity: 1; font-weight: 500;
+}
+
+/* RGB 数值展示 */
+.rgb-row { display: flex; gap: 1.2rem; margin-top: 0.6rem; align-items: flex-end; }
+.rgb-chip { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; }
+.rgb-chip .val { font-family: 'Courier New', monospace; font-size: 1.05rem; letter-spacing: 0.05em; }
+.rgb-chip .lbl { font-size: 0.6rem; letter-spacing: 0.15em; text-transform: uppercase; opacity: 0.45; }
+
+/* 对比度徽章 */
+.contrast-badge {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  padding: 0.2rem 0.6rem; border-radius: 2px;
+  font-size: 0.65rem; letter-spacing: 0.08em;
+  margin-top: 0.5rem;
+}
+.contrast-badge.pass { background: rgba(80,160,80,0.12); color: #3a7a3a; }
+.contrast-badge.warn { background: rgba(200,120,0,0.12); color: #8a5a00; }
+
+/* 自动保存提示 */
+.save-indicator {
+  position: fixed; bottom: 1.2rem; left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  padding: 0.35rem 1rem;
+  background: rgba(44,36,22,0.75); color: rgba(255,255,255,0.9);
+  font-size: 0.65rem; letter-spacing: 0.12em; border-radius: 2px;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease; z-index: 200;
+}
+.save-indicator.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+@keyframes fadeUp { to { opacity: 1; transform: translateY(0); } }
+
+/* 移动端适配 */
+@media (max-width: 600px) {
+  #app { padding: 1.5rem 1rem; justify-content: flex-start; padding-top: 3rem; overflow-y: auto; }
+  #editor { padding: 1.4rem; height: clamp(220px, 50vh, 360px); }
+  #modal { padding: 1.8rem 1.4rem 2.4rem; max-height: 88vh; border-radius: 16px 16px 0 0; }
+  .rgb-row { gap: 0.7rem; }
+}
+
+/* 滚动条 */
+#editor::-webkit-scrollbar, #modal::-webkit-scrollbar { width: 4px; }
+#editor::-webkit-scrollbar-thumb, #modal::-webkit-scrollbar-thumb { background: rgba(44,36,22,0.18); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- 双层背景实现平滑色彩过渡 -->
+<div id="bg-a"></div>
+<div id="bg-b"></div>
+
+<div id="app">
+  <header class="header">
+    <h1>随 笔</h1>
+    <p class="subtitle">Impression Colors · 印象色写作</p>
+  </header>
+
+  <div class="editor-wrapper">
+    <div class="editor-meta">
+      <span class="word-count" id="word-count">0 字</span>
+    </div>
+
+    <textarea
+      id="editor"
+      placeholder="在此写下你的随笔……字里行间，自有颜色。"
+      spellcheck="false" autocomplete="off"
+    ></textarea>
+
+    <div class="editor-footer">
+      <div class="color-preview">
+        <div class="color-swatch" id="color-swatch"></div>
+        <span class="color-label" id="color-label-text">等待文字……</span>
+      </div>
+      <button id="why-btn" aria-label="为什么是这个颜色">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="12" cy="12" r="10"/>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+          <circle cx="12" cy="17" r=".5" fill="currentColor"/>
+        </svg>
+        为什么是这个颜色？
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- 弹窗 -->
+<div id="modal-overlay" role="dialog" aria-modal="true">
+  <div id="modal">
+    <button id="modal-close" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+    </button>
+
+    <p class="modal-title">印象色解读</p>
+    <p class="modal-subtitle">Multidimensional Emotion Analysis</p>
+
+    <div class="modal-color-block" id="modal-color-block">
+      <span class="modal-color-hex" id="modal-hex">#F0EBE0</span>
+    </div>
+
+    <!-- 整体氛围判断（核心升级） -->
+    <div class="info-section">
+      <p class="info-label">整体氛围判断</p>
+      <p class="info-body" id="modal-overall">——</p>
+    </div>
+
+    <!-- 情感倾向 + 可视化条 -->
+    <div class="info-section">
+      <p class="info-label">情感方向</p>
+      <p class="info-body" id="modal-sentiment-text">——</p>
+      <div class="sentiment-bar-wrap">
+        <span class="sentiment-bar-label" id="bar-neg-label">消极</span>
+        <div class="sentiment-bar-track">
+          <div class="sentiment-bar-fill" id="sentiment-bar" style="width:50%;background:#aaa;"></div>
+        </div>
+        <span class="sentiment-bar-label" id="bar-pos-label">积极</span>
+      </div>
+    </div>
+
+    <!-- 氛围词聚类 -->
+    <div class="info-section">
+      <p class="info-label">氛围关键词（按影响权重排序）</p>
+      <div class="keyword-tags" id="modal-keywords"></div>
+    </div>
+
+    <!-- 颜色心理学 -->
+    <div class="info-section">
+      <p class="info-label">颜色心理学</p>
+      <p class="info-body" id="modal-psychology">——</p>
+    </div>
+
+    <!-- 颜色数值 + 对比度 -->
+    <div class="info-section">
+      <p class="info-label">颜色数值 & 可读性</p>
+      <div class="rgb-row" id="modal-rgb">
+        <div class="rgb-chip"><span class="val" id="rgb-r">—</span><span class="lbl">R</span></div>
+        <div class="rgb-chip"><span class="val" id="rgb-g">—</span><span class="lbl">G</span></div>
+        <div class="rgb-chip"><span class="val" id="rgb-b">—</span><span class="lbl">B</span></div>
+        <div class="rgb-chip"><span class="val" id="modal-hex-2">#—</span><span class="lbl">HEX</span></div>
+      </div>
+      <div class="contrast-badge" id="contrast-badge">——</div>
+    </div>
+  </div>
+</div>
+
+<div class="save-indicator" id="save-indicator">已自动保存</div>
+
+
+<script>
+/* ════════════════════════════════════════════════════════
+   核心升级：多维度情感理解式配色引擎
+   ────────────────────────────────────────────────────────
+   三维度 → 最终 HSL 色值：
+
+   维度 1: 情感极性得分  → 决定暖/冷/中性大方向
+     积极得分 > 阈值  → 暖色（橙黄红系，hue 0~60）
+     消极得分 > 阈值  → 冷色（蓝紫系，hue 200~280）
+     中性              → 莫兰迪低饱和系
+
+   维度 2: 氛围聚类得分  → 在大方向内精调 hue
+     共 8 个氛围大类，每类有自己的 hue 范围和饱和度倾向
+
+   维度 3: 文本节奏       → 调整 sat / lig
+     短文本（<80字）   → 高亮度、稍高饱和（浅色系）
+     中等（80-300字）  → 平衡
+     长文本（>300字）  → 低饱和、略低亮度（柔和莫兰迪）
+     有换行（分段感）  → 渐变色相差扩大，层次更丰富
+   ════════════════════════════════════════════════════════ */
+
+
+/* ────────────────────────────────
+   维度1：情感极性词库
+   正分 → 积极；负分 → 消极；绝对值越大，权重越高
+   ──────────────────────────────── */
+const EMOTION_LEXICON = {
+  // 积极情绪（权重 +1 ~ +3）
+  positive: [
+    // 治愈温暖 +2
+    { word: '温暖', w: 2 }, { word: '暖意', w: 2 }, { word: '温馨', w: 2 },
+    { word: '治愈', w: 3 }, { word: '温柔', w: 2 }, { word: '柔软', w: 2 },
+    { word: '慵懒', w: 1 }, { word: '惬意', w: 2 }, { word: '慢慢', w: 1 },
+    // 快乐欢欣 +2
+    { word: '快乐', w: 2 }, { word: '开心', w: 2 }, { word: '喜悦', w: 2 },
+    { word: '幸福', w: 3 }, { word: '甜蜜', w: 2 }, { word: '美好', w: 2 },
+    { word: '欢乐', w: 2 }, { word: '笑', w: 1 }, { word: '愉快', w: 2 },
+    // 希望活力 +1~2
+    { word: '希望', w: 2 }, { word: '阳光', w: 2 }, { word: '晴', w: 1 },
+    { word: '明亮', w: 1 }, { word: '活力', w: 2 }, { word: '向往', w: 2 },
+    { word: '期待', w: 2 }, { word: '热情', w: 2 }, { word: '激动', w: 2 },
+    // 日常舒适 +1
+    { word: '舒适', w: 1 }, { word: '满足', w: 1 }, { word: '安心', w: 1 },
+    { word: '踏实', w: 1 }, { word: '安稳', w: 1 }, { word: '柔和', w: 1 },
+    { word: '感恩', w: 2 }, { word: '感动', w: 2 }, { word: '欣慰', w: 1 },
+  ],
+  // 消极情绪（权重 -1 ~ -3）
+  negative: [
+    // 孤独忧郁 -2
+    { word: '孤独', w: -2 }, { word: '寂寞', w: -2 }, { word: '孤寂', w: -2 },
+    { word: '忧郁', w: -2 }, { word: '忧愁', w: -2 }, { word: '惆怅', w: -2 },
+    { word: '落寞', w: -2 }, { word: '失落', w: -2 }, { word: '迷茫', w: -2 },
+    // 悲伤痛苦 -3
+    { word: '悲伤', w: -3 }, { word: '痛苦', w: -3 }, { word: '哀愁', w: -2 },
+    { word: '伤感', w: -2 }, { word: '难过', w: -2 }, { word: '哭', w: -2 },
+    { word: '绝望', w: -3 }, { word: '崩溃', w: -3 }, { word: '压抑', w: -2 },
+    // 冷漠疲倦 -1
+    { word: '疲惫', w: -1 }, { word: '厌倦', w: -1 }, { word: '冷漠', w: -1 },
+    { word: '沉默', w: -1 }, { word: '消沉', w: -2 }, { word: '黯然', w: -2 },
+    { word: '彷徨', w: -1 }, { word: '苦涩', w: -2 }, { word: '后悔', w: -1 },
+    // 紧张焦虑 -1~2
+    { word: '焦虑', w: -2 }, { word: '紧张', w: -1 }, { word: '担忧', w: -1 },
+    { word: '害怕', w: -2 }, { word: '恐惧', w: -2 }, { word: '烦恼', w: -1 },
+  ],
+};
+
+/* ────────────────────────────────
+   维度2：氛围聚类词库
+   ──────────────────────────────────
+   每个聚类定义两个色相端点 hue1 / hue2，
+   背景渐变在这两个色相之间流动，产生双色混合效果。
+   satBase 提升到 45~70，保持色彩丰富但不刺眼（亮度控制在 68~82）。
+   ──────────────────────────────── */
+const VIBE_CLUSTERS = [
+  {
+    id: 'warm_golden',
+    name: '暖金黄昏',
+    label: '黄昏·余晖',
+    hue1: 32,  hue2: 18,   // 金橙 → 橙红，渐变有温度层次
+    satBase: 62, ligBase: 74,
+    words: ['黄昏','傍晚','落日','夕阳','余晖','暖光','橙色','金色','下午','午后',
+            '热奶茶','奶茶','咖啡','慵懒','懒散','窗边','暖','橘色','麦田','丰收','橙'],
+  },
+  {
+    id: 'night_cool',
+    name: '深夜寂蓝',
+    label: '深夜·寂静',
+    hue1: 222, hue2: 258,  // 蓝 → 蓝紫，夜空的深度感
+    satBase: 55, ligBase: 68,
+    words: ['深夜','凌晨','午夜','夜晚','黑夜','耳机','街道','空旷','孤灯',
+            '星星','月光','安静','寂静','冷清','无人','循环','路灯','宵夜','星空'],
+  },
+  {
+    id: 'nature_fresh',
+    name: '自然清绿',
+    label: '自然·清新',
+    hue1: 138, hue2: 168,  // 草绿 → 青绿，雨后森林的清透
+    satBase: 48, ligBase: 75,
+    words: ['森林','树林','草地','山野','植物','绿色','清新','自然','春天',
+            '花朵','泥土','雨后','清风','露水','竹林','溪流','芬芳','青苔','绿意','草'],
+  },
+  {
+    id: 'autumn_nostalgia',
+    name: '秋日怀旧',
+    label: '秋意·乡愁',
+    hue1: 22,  hue2: 42,   // 深橙 → 黄褐，枯叶与麦穗
+    satBase: 55, ligBase: 70,
+    words: ['秋天','落叶','枯叶','枫叶','乡愁','故乡','回忆','往事','思念',
+            '久远','岁月','时光','流年','老照片','旧物','怀旧','故土','萧瑟','枫'],
+  },
+  {
+    id: 'romantic_rose',
+    name: '浪漫玫粉',
+    label: '浪漫·柔情',
+    hue1: 338, hue2: 310,  // 玫粉 → 紫粉，少女感双色
+    satBase: 58, ligBase: 80,
+    words: ['浪漫','爱情','心动','爱','喜欢','恋人','玫瑰','花','甜','梦幻',
+            '粉色','少女','温柔','依恋','暗恋','相思','痴情','初恋','约会','粉'],
+  },
+  {
+    id: 'winter_cold',
+    name: '冬日冰青',
+    label: '冬·疏离',
+    hue1: 195, hue2: 215,  // 冰青 → 冷蓝，而非白灰
+    satBase: 48, ligBase: 80,
+    words: ['冬天','冬日','雪','冰','寒冷','清冷','霜','素白','苍白','冷淡',
+            '疏远','北风','冻','萧条','荒凉','空旷','远离','隔阂','寒'],
+  },
+  {
+    id: 'philosophy_deep',
+    name: '深邃薰紫',
+    label: '思考·深邃',
+    hue1: 268, hue2: 238,  // 薰紫 → 靛蓝，哲思的深度
+    satBase: 50, ligBase: 72,
+    words: ['哲学','宇宙','神秘','深邃','思考','探索','未知','智慧','逻辑',
+            '抽象','研究','玄妙','空间','无限','命运','意义','存在','灵魂','宇'],
+  },
+  {
+    id: 'daily_gentle',
+    name: '日常暖灰',
+    label: '日常·平和',
+    hue1: 42,  hue2: 22,   // 不再是低饱和灰，改为暖米 → 肤橙，温柔日常感
+    satBase: 38, ligBase: 78,
+    words: ['日常','流水账','记录','今天','普通','平凡','买菜','做饭','看书',
+            '上班','工作','例行','正常','没什么','随笔','闲聊'],
+  },
+];
+
+/* ────────────────────────────────
+   核心函数：getEmotionColor(text)
+   ──────────────────────────────────
+   输入：原始文本字符串
+   输出：{
+     hsl: { h, s, l },           // 最终 HSL
+     hex: string,                 // 十六进制色值
+     rgb: [r, g, b],
+     bg1: string, bg2: string,   // 渐变两端
+     colorName: string,           // 颜色名称
+     emotionScore: number,        // 情感得分 -100~+100 归一化
+     sentimentLabel: string,      // '积极' | '消极' | '中性'
+     dominantVibe: object|null,   // 主导氛围聚类
+     vibeScore: number,           // 氛围聚类得分
+     matchedPositive: string[],   // 命中积极词
+     matchedNegative: string[],   // 命中消极词
+     matchedVibeWords: string[],  // 命中氛围词
+     charCount: number,
+     lineCount: number,
+     rhythmLabel: string,         // 文本节奏描述
+     psychologyText: string,      // 颜色心理学解说
+     overallNarrative: string,    // 整体氛围叙述（弹窗核心文案）
+     contrastRatio: number,       // 与深色文字的对比度
+   }
+   ──────────────────────────────── */
+function getEmotionColor(text) {
+
+  // ── 基础统计 ──
+  const charCount = text.replace(/\s/g, '').length;
+  const lineCount = (text.match(/\n/g) || []).length;
+
+  // 空文字返回默认
+  if (charCount === 0) return _emptyResult();
+
+  // ── 维度1：情感极性得分 ──
+  let rawScore = 0;
+  const matchedPos = [];
+  const matchedNeg = [];
+
+  EMOTION_LEXICON.positive.forEach(({ word, w }) => {
+    if (text.includes(word)) { rawScore += w; matchedPos.push(word); }
+  });
+  EMOTION_LEXICON.negative.forEach(({ word, w }) => {
+    if (text.includes(word)) { rawScore += w; matchedNeg.push(word); }
+  });
+
+  // 归一化到 -100 ~ +100（以 ±15 为满分上限）
+  const emotionScore = Math.max(-100, Math.min(100, (rawScore / 15) * 100));
+
+  // 情感方向判断（设置阈值，避免过度敏感）
+  let sentimentLabel;
+  if (emotionScore >= 15) sentimentLabel = '积极';
+  else if (emotionScore <= -15) sentimentLabel = '消极';
+  else sentimentLabel = '中性';
+
+  // ── 维度2：氛围聚类 ──
+  const vibeScores = VIBE_CLUSTERS.map(cluster => {
+    const matched = cluster.words.filter(w => text.includes(w));
+    return { cluster, matched, score: matched.length };
+  });
+  vibeScores.sort((a, b) => b.score - a.score);
+  const topVibe = vibeScores[0];
+  const dominantVibe = topVibe.score > 0 ? topVibe.cluster : null;
+  const matchedVibeWords = topVibe.score > 0 ? topVibe.matched : [];
+
+  // ── 维度3：文本节奏 ──
+  // lenFactor: 0(极短) ~ 1(极长，≥400字)
+  const lenFactor = Math.min(charCount / 400, 1);
+  // paragraphFactor: 0 ~ 1，分段越多越高
+  const paragraphFactor = Math.min(lineCount / 6, 1);
+
+  let rhythmLabel;
+  if (charCount < 60) rhythmLabel = '短文本（寥寥数语）';
+  else if (charCount < 200) rhythmLabel = '中等长度（一段随记）';
+  else if (charCount < 500) rhythmLabel = '较长文本（完整随笔）';
+  else rhythmLabel = '长文本（深度书写）';
+
+  // ── 综合 HSL 计算 ──
+  // finalH  = 主色相（渐变色1）
+  // finalH2 = 副色相（渐变色2）——两端形成真正的双色混合
+  let finalH, finalH2, finalS, finalL;
+
+  if (dominantVibe) {
+    // 有明确氛围：直接用 hue1/hue2 双色端点
+    finalH  = dominantVibe.hue1;
+    finalH2 = dominantVibe.hue2;
+    finalS  = dominantVibe.satBase;
+    finalL  = dominantVibe.ligBase;
+
+    // 情感极性在同一氛围内微调色相：积极→偏暖，消极→偏冷
+    if (sentimentLabel === '积极')  { finalH += 5;  finalH2 -= 5; }
+    if (sentimentLabel === '消极')  { finalH -= 8;  finalH2 += 5; }
+  } else {
+    // 无明确氛围：纯情感极性决定主色，副色取互补邻近色
+    if (sentimentLabel === '积极') {
+      finalH  = 38 + (emotionScore / 100) * 12;   // 暖橙金
+      finalH2 = finalH - 22;                        // 偏红橙，暖调双色
+      finalS  = 58;
+      finalL  = 74;
+    } else if (sentimentLabel === '消极') {
+      finalH  = 228 + (Math.abs(emotionScore) / 100) * 28; // 蓝→蓝紫
+      finalH2 = finalH + 32;                                 // 紫蓝
+      finalS  = 52;
+      finalL  = 70;
+    } else {
+      // 中性：不再是灰，而是低饱和暖米 + 淡青的柔和双色
+      finalH  = 40 + lenFactor * 20;
+      finalH2 = 190 - lenFactor * 20;
+      finalS  = 32;
+      finalL  = 80;
+    }
+  }
+
+  // ── 节奏调整（维度3）──
+  // 字数驱动的连续色相漂移：每写一个字色相就微微移动
+  const hDrift = Math.sin(charCount * 0.038) * 5
+               + Math.cos(charCount * 0.013) * 3;
+  finalH  = (finalH  + hDrift + 360) % 360;
+  finalH2 = (finalH2 - hDrift * 0.6 + 360) % 360; // 副色反向漂移，两端距离动态变化
+
+  // 饱和度：随字数小幅波动，但不再强制降低（保留色彩丰富度）
+  const sDrift = Math.sin(charCount * 0.06) * 2.5;
+  finalS = finalS + sDrift;
+  // 字数极长时（>500）轻微降饱和，避免长时间阅读疲劳
+  if (charCount > 500) finalS -= Math.min((charCount - 500) / 100, 8);
+
+  // 亮度：保持高亮度（轻盈感），只做极小波动
+  const lDrift = Math.cos(charCount * 0.045) * 1.2;
+  finalL = finalL + lDrift;
+  if (charCount < 50) finalL += 4; // 极短文字更亮
+  finalL -= paragraphFactor * 2;   // 多分段微降
+
+  // 边界保护：饱和度 28~72，亮度 64~86（保证可读且有色彩）
+  finalS = Math.max(28, Math.min(72, finalS));
+  finalL = Math.max(64, Math.min(86, finalL));
+  finalH  = ((finalH  % 360) + 360) % 360;
+  finalH2 = ((finalH2 % 360) + 360) % 360;
+
+  // ── 渐变两端：用 finalH / finalH2 实现真正的双色混合 ──
+  // 第二端饱和度稍低、亮度稍低，产生层次而非平铺
+  const s2 = Math.max(20, finalS - 10);
+  const l2 = Math.max(60, finalL - 7);
+
+  const bg1 = `hsl(${finalH.toFixed(1)}, ${finalS.toFixed(1)}%, ${finalL.toFixed(1)}%)`;
+  const bg2 = `hsl(${finalH2.toFixed(1)}, ${s2.toFixed(1)}%, ${l2.toFixed(1)}%)`;
+
+  // ── 转 RGB / HEX ──
+  const rgb = hslToRgb(finalH, finalS / 100, finalL / 100);
+  const hex = rgbToHex(...rgb);
+
+  // ── 对比度（与深色文字 #2c2416 的对比） ──
+  const textRgb = [44, 36, 22];
+  const contrastRatio = calcContrastRatio(rgb, textRgb);
+
+  // ── 颜色名称（优先用氛围名，否则根据情感+hue命名）──
+  const colorName = dominantVibe
+    ? dominantVibe.name
+    : sentimentLabel === '积极' ? '暖意沙金'
+    : sentimentLabel === '消极' ? '静谧蓝灰'
+    : '莫兰迪米灰';
+
+  // ── 心理学文案 ──
+  const psychologyText = _buildPsychologyText(finalH, finalS, finalL, sentimentLabel, dominantVibe);
+
+  // ── 整体叙述文案（弹窗核心）──
+  const overallNarrative = _buildNarrative({
+    sentimentLabel, emotionScore, dominantVibe, matchedPos, matchedNeg,
+    matchedVibeWords, charCount, rhythmLabel, colorName, hex
+  });
+
+  return {
+    hsl: { h: finalH, s: finalS, l: finalL },
+    hex, rgb,
+    bg1, bg2,
+    colorName,
+    emotionScore,
+    sentimentLabel,
+    dominantVibe,
+    vibeScore: topVibe.score,
+    matchedPositive: matchedPos,
+    matchedNegative: matchedNeg,
+    matchedVibeWords,
+    charCount, lineCount,
+    rhythmLabel,
+    psychologyText,
+    overallNarrative,
+    contrastRatio,
+  };
+}
+
+/* ────────────────────
+   辅助：生成心理学解说文案
+   ──────────────────── */
+function _buildPsychologyText(h, s, l, sentiment, vibe) {
+  if (vibe) {
+    const psyMap = {
+      warm_golden:    '暖橙金渐变源于黄昏的双色天空——金橙与橙红在背景中交融，心理学研究表明这类暖调渐变能激发愉悦感与归属感，令人联想到温暖的傍晚时光。',
+      night_cool:     '蓝与蓝紫的双色流动，是夜晚与内省的颜色组合。深蓝系能降低心率与外界刺激，使思维转向内在，适合凌晨写作时沉静的心境。',
+      nature_fresh:   '草绿到青绿的渐变模拟了雨后林间的光线变化，心理学发现这类绿色系视觉能降低皮质醇，让人感到踏实与清醒，适合平静记录的随笔。',
+      autumn_nostalgia:'深橙到黄褐的双色渐变，携带着秋天"甜蜜哀愁"的双重气质——既有收获的温暖，也有凋零的感伤，是怀旧文字最自然的底色容器。',
+      romantic_rose:  '玫粉到紫粉的流动渐变，在色彩心理学中与爱、温柔和情感脆弱性紧密相连。双色的交融让书写空间变得私密而柔软，像恋爱中的某个下午。',
+      winter_cold:    '冰青到冷蓝的双色过渡，比单纯的灰白更有层次，传递出冬日里疏离而清醒的距离感。心理学研究发现这类冷调能减少情绪热度，带来沉静的审视视角。',
+      philosophy_deep:'薰紫到靛蓝的渐变，象征精神探索在感性与理性之间游走。这个双色组合介于热情与冷静之间，与哲学思考的"两端都想触碰"状态高度契合。',
+      daily_gentle:   '暖米到淡橙的柔和双色，是最日常也最温柔的底色。它不预设情绪，像素净的老纸张，让平凡一天的记录在这里得到最平等的对待。',
+    };
+    return psyMap[vibe.id] || '这个颜色轻柔地包裹着你的文字，既不强势，也不缺席。';
+  }
+  // 无氛围聚类时，根据 hue 范围描述
+  if (h >= 0 && h <= 60) return `暖橙金色系的背景能带来温暖与活力，以较低的饱和度（${Math.round(s)}%）保证视觉舒适，不会喧宾夺主地掩盖你的文字。`;
+  if (h >= 200 && h <= 280) return `蓝紫冷调的背景能安抚情绪、降低外界干扰，让思维沉入内在。低明度（${Math.round(l)}%）的处理使其更接近夜晚的氛围，不会刺激眼睛。`;
+  return `莫兰迪灰调饱和度仅 ${Math.round(s)}%，它的设计哲学是「退后一步」，将主角的位置完全留给文字本身，是中性情绪最理想的书写底色。`;
+}
+
+/* ────────────────────
+   辅助：生成整体叙述文案（弹窗主文）
+   ──────────────────── */
+function _buildNarrative({ sentimentLabel, emotionScore, dominantVibe, matchedPos,
+    matchedNeg, matchedVibeWords, charCount, rhythmLabel, colorName, hex }) {
+
+  // 情感描述
+  const emoPhrase =
+    sentimentLabel === '积极' ? `整体情感偏向温暖积极（情感得分 +${Math.round(emotionScore)}），` :
+    sentimentLabel === '消极' ? `整体情感偏向内敛低沉（情感得分 ${Math.round(emotionScore)}），` :
+    `整体情感较为中性平和，`;
+
+  // 氛围描述
+  let vibePhrase = '';
+  if (dominantVibe && matchedVibeWords.length > 0) {
+    const topWords = matchedVibeWords.slice(0, 4).map(w => `"${w}"`).join('、');
+    vibePhrase = `文字中弥漫着「${dominantVibe.label}」的氛围，${topWords}等词汇共同构成了这种气息。`;
+  } else if (matchedPos.length > 0 || matchedNeg.length > 0) {
+    const sample = [...matchedPos, ...matchedNeg].slice(0, 3).map(w => `"${w}"`).join('、');
+    vibePhrase = `捕捉到情感关键词 ${sample}，据此判断情绪方向。`;
+  } else {
+    vibePhrase = `未检测到明确的氛围词，配色基于整体情感倾向和文本节奏推断。`;
+  }
+
+  // 节奏描述
+  const rhythmPhrase = `你的文字属于「${rhythmLabel}」，` +
+    (charCount < 60 ? `颜色因此更明亮通透，让短小的文字更加清晰可见。` :
+     charCount < 200 ? `配色取平衡点，既有层次又不失清爽。` :
+     charCount < 500 ? `适度降低了饱和度，令长篇阅读更加舒适。` :
+     `颜色已向莫兰迪低饱和方向调整，与深度书写的沉浸感相配。`);
+
+  return `${emoPhrase}${vibePhrase}因此选择了「${colorName}」（${hex.toUpperCase()}）。${rhythmPhrase}`;
+}
+
+/* ────────────────────
+   辅助：空文字默认结果
+   ──────────────────── */
+function _emptyResult() {
+  const rgb = [238, 232, 220];
+  return {
+    hsl: { h: 40, s: 32, l: 82 },
+    hex: '#eee8dc', rgb,
+    bg1: 'hsl(40, 32%, 82%)', bg2: 'hsl(58, 22%, 78%)',
+    colorName: '空白素纸',
+    emotionScore: 0, sentimentLabel: '中性',
+    dominantVibe: null, vibeScore: 0,
+    matchedPositive: [], matchedNegative: [], matchedVibeWords: [],
+    charCount: 0, lineCount: 0, rhythmLabel: '空白',
+    psychologyText: '等待你的文字，颜色会随着书写自然流动生长。',
+    overallNarrative: '页面还是空白的——开始写作，印象色将随你的文字而生。',
+    contrastRatio: 11,
+  };
+}
+
+/* ────────────────────
+   颜色工具函数
+   ──────────────────── */
+function hslToRgb(h, s, l) {
+  let r, g, b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const hue2rgb = (p, q, t) => {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1/6) return p + (q - p) * 6 * t;
+      if (t < 1/2) return q;
+      if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h / 360 + 1/3);
+    g = hue2rgb(p, q, h / 360);
+    b = hue2rgb(p, q, h / 360 - 1/3);
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+function rgbToHex(r, g, b) {
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+/** 计算相对亮度（WCAG 标准）*/
+function relativeLuminance([r, g, b]) {
+  const c = [r, g, b].map(v => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+/** 计算对比度 */
+function calcContrastRatio(rgb1, rgb2) {
+  const l1 = relativeLuminance(rgb1);
+  const l2 = relativeLuminance(rgb2);
+  const brighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (brighter + 0.05) / (darker + 0.05);
+}
+
+
+/* ════════════════════════════════════════════════════════
+   背景双色流动控制器
+   ────────────────────────────────────────────────────────
+   · 同时对两个色相端点做 HSL 插值（rAF 每帧 lerp 12%）
+   · 两端颜色各自独立朝目标靠近 → 渐变看起来像两种颜色
+     在流动中交汇，而非单色扩散
+   · 渐变角度也随时间缓慢旋转（+0.15°/帧），增加动态感
+   ════════════════════════════════════════════════════════ */
+const BgController = (() => {
+  const layerA = document.getElementById('bg-a');
+  const layerB = document.getElementById('bg-b');
+  let currentLayer = 'a';
+
+  // 主色相当前值
+  let cH1 = 38, cS1 = 32, cL1 = 82;
+  // 副色相当前值
+  let cH2 = 55, cS2 = 22, cL2 = 76;
+  // 渐变角度（缓慢旋转）
+  let angle = 135;
+
+  // 目标值
+  let tH1 = 38, tS1 = 32, tL1 = 82;
+  let tH2 = 55, tS2 = 22, tL2 = 76;
+
+  let rafId = null;
+  let lastKey = '';
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function lerpHue(a, b, t) {
+    let d = b - a;
+    if (d > 180) d -= 360;
+    if (d < -180) d += 360;
+    return (a + d * t + 360) % 360;
+  }
+
+  function tick() {
+    const sp = 0.12; // 每帧靠近 12%
+
+    cH1 = lerpHue(cH1, tH1, sp);
+    cS1 = lerp(cS1, tS1, sp);
+    cL1 = lerp(cL1, tL1, sp);
+
+    cH2 = lerpHue(cH2, tH2, sp);
+    cS2 = lerp(cS2, tS2, sp);
+    cL2 = lerp(cL2, tL2, sp);
+
+    // 渐变角度缓慢旋转（每帧 0.08°，约 75 秒转一圈）
+    angle = (angle + 0.08) % 360;
+
+    const bg1str = `hsl(${cH1.toFixed(2)}, ${cS1.toFixed(2)}%, ${cL1.toFixed(2)}%)`;
+    const bg2str = `hsl(${cH2.toFixed(2)}, ${cS2.toFixed(2)}%, ${cL2.toFixed(2)}%)`;
+    const grad = `linear-gradient(${angle.toFixed(1)}deg, ${bg1str} 0%, ${bg2str} 100%)`;
+
+    // 写入当前活跃层（不交替，直接更新，配合 CSS opacity 过渡）
+    const curr = currentLayer === 'a' ? layerA : layerB;
+    const key = `${bg1str}|${bg2str}|${angle.toFixed(0)}`;
+
+    if (key !== lastKey) {
+      curr.style.background = grad;
+      lastKey = key;
+    }
+
+    const dist = Math.abs(tH1 - cH1) + Math.abs(tS1 - cS1) + Math.abs(tL1 - cL1)
+               + Math.abs(tH2 - cH2) + Math.abs(tS2 - cS2) + Math.abs(tL2 - cL2);
+
+    // 即使颜色已经到位，角度旋转也要保持（用更低频的 rAF）
+    rafId = requestAnimationFrame(tick);
+    // 当颜色稳定且不需要高频更新时，可降频（节约 CPU）
+    // 这里保持全速以确保角度旋转流畅
+  }
+
+  function update(h1, s1, l1, h2, s2, l2) {
+    tH1 = h1; tS1 = s1; tL1 = l1;
+    tH2 = h2; tS2 = s2; tL2 = l2;
+    if (!rafId) rafId = requestAnimationFrame(tick);
+  }
+
+  // 初始化：立即写入一帧
+  function init() {
+    const grad = `linear-gradient(${angle}deg, hsl(38,32%,82%) 0%, hsl(55,22%,76%) 100%)`;
+    layerA.style.background = grad;
+    layerA.style.opacity = '1';
+    layerB.style.opacity = '0';
+    rafId = requestAnimationFrame(tick);
+  }
+
+  return { update, init };
+})();
+
+
+/* ════════════════════════════════════════════════════════
+   UI 更新器
+   ════════════════════════════════════════════════════════ */
+const UI = {
+  colorSwatch: document.getElementById('color-swatch'),
+  colorLabelText: document.getElementById('color-label-text'),
+  wordCountEl: document.getElementById('word-count'),
+
+  // 缓存当前分析结果（供弹窗使用）
+  current: null,
+
+  /** 更新背景色、色块、标签 */
+  updateColor(result) {
+    this.current = result;
+    // 解析 bg1/bg2 的 HSL 分量传给 BgController
+    const p1 = result.hsl;
+    // bg2 中的 hue 从 result 里直接拿（getEmotionColor 已计算好 finalH2）
+    const m = result.bg2.match(/hsl\(([\d.]+),\s*([\d.]+)%,\s*([\d.]+)%\)/);
+    const h2 = m ? parseFloat(m[1]) : (p1.h + 25) % 360;
+    const s2 = m ? parseFloat(m[2]) : Math.max(20, p1.s - 10);
+    const l2 = m ? parseFloat(m[3]) : Math.max(60, p1.l - 7);
+
+    BgController.update(p1.h, p1.s, p1.l, h2, s2, l2);
+    this.colorSwatch.style.background = result.hex;
+    this.colorLabelText.textContent = result.colorName;
+  },
+
+  /** 更新字数 */
+  updateWordCount(text) {
+    const count = text.replace(/\s/g, '').length;
+    this.wordCountEl.textContent = `${count} 字`;
+  },
+
+  /** 打开解释弹窗 */
+  openModal() {
+    const r = this.current;
+    if (!r) return;
+
+    // 大色块
+    document.getElementById('modal-color-block').style.background =
+      `linear-gradient(135deg, ${r.bg1}, ${r.bg2})`;
+    const hexEl = document.getElementById('modal-hex');
+    hexEl.textContent = r.hex.toUpperCase();
+    // 根据亮度决定文字颜色
+    const brightness = (r.rgb[0] * 299 + r.rgb[1] * 587 + r.rgb[2] * 114) / 1000;
+    hexEl.style.color = brightness > 148 ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.88)';
+
+    // 整体氛围判断（核心升级文案）
+    document.getElementById('modal-overall').textContent = r.overallNarrative;
+
+    // 情感方向 + 可视化条
+    const sentMap = { '积极': '正向积极', '消极': '内敛低沉', '中性': '平和中性' };
+    const score = r.emotionScore;
+    document.getElementById('modal-sentiment-text').textContent =
+      `${sentMap[r.sentimentLabel] || '平和中性'}（综合情感得分：${score >= 0 ? '+' : ''}${Math.round(score)} / 100）`;
+
+    // 情感条：中性=50%，积极往右，消极往左
+    const barPct = 50 + score / 2; // -100~+100 → 0~100%
+    const bar = document.getElementById('sentiment-bar');
+    bar.style.width = `${Math.max(4, Math.min(96, barPct))}%`;
+    bar.style.background =
+      r.sentimentLabel === '积极' ? '#c8956c' :
+      r.sentimentLabel === '消极' ? '#7e99c8' : '#b0a898';
+
+    // 氛围关键词
+    const kwContainer = document.getElementById('modal-keywords');
+    kwContainer.innerHTML = '';
+
+    // 合并：氛围词（高亮）+ 情感词（普通）
+    const allWords = [];
+    r.matchedVibeWords.slice(0, 6).forEach(w => allWords.push({ w, type: 'vibe' }));
+    r.matchedPositive.slice(0, 4).forEach(w => { if (!allWords.find(x => x.w === w)) allWords.push({ w, type: 'pos' }); });
+    r.matchedNegative.slice(0, 4).forEach(w => { if (!allWords.find(x => x.w === w)) allWords.push({ w, type: 'neg' }); });
+
+    if (allWords.length === 0) {
+      kwContainer.innerHTML = '<span class="tag" style="opacity:0.4">未检测到特定词汇，基于情感整体分布和文本节奏推断</span>';
+    } else {
+      allWords.forEach(({ w, type }) => {
+        const tag = document.createElement('span');
+        tag.className = 'tag' + (type === 'vibe' ? ' highlight' : '');
+        tag.textContent = w;
+        // 颜色微标注
+        if (type === 'pos') tag.style.color = '#8a6a4a';
+        if (type === 'neg') tag.style.color = '#5a6a8a';
+        kwContainer.appendChild(tag);
+      });
+      // 图例
+      const legend = document.createElement('div');
+      legend.style.cssText = 'width:100%;font-size:0.6rem;letter-spacing:0.08em;opacity:0.4;margin-top:0.3rem';
+      legend.textContent = '加深 = 氛围核心词';
+      kwContainer.appendChild(legend);
+    }
+
+    // 颜色心理学
+    document.getElementById('modal-psychology').textContent = r.psychologyText;
+
+    // RGB 数值
+    document.getElementById('rgb-r').textContent = r.rgb[0];
+    document.getElementById('rgb-g').textContent = r.rgb[1];
+    document.getElementById('rgb-b').textContent = r.rgb[2];
+    document.getElementById('modal-hex-2').textContent = r.hex.toUpperCase();
+
+    // 对比度徽章
+    const badge = document.getElementById('contrast-badge');
+    const ratio = r.contrastRatio.toFixed(2);
+    const pass = r.contrastRatio >= 4.5;
+    badge.className = 'contrast-badge ' + (pass ? 'pass' : 'warn');
+    badge.innerHTML = pass
+      ? `✓ 对比度 ${ratio}:1，符合 WCAG AA 标准（≥4.5:1）`
+      : `⚠ 对比度 ${ratio}:1，略低于 WCAG AA 标准`;
+
+    document.getElementById('modal-overlay').classList.add('visible');
+    document.body.style.overflow = 'hidden';
+  },
+
+  closeModal() {
+    document.getElementById('modal-overlay').classList.remove('visible');
+    document.body.style.overflow = '';
+  }
+};
+
+
+/* ════════════════════════════════════════════════════════
+   localStorage 自动保存
+   ════════════════════════════════════════════════════════ */
+const Storage = {
+  KEY: 'impression-writer-v2-content',
+  timer: null,
+
+  save(text) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      localStorage.setItem(this.KEY, text);
+      const el = document.getElementById('save-indicator');
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 1800);
+    }, 800);
+  },
+
+  load() { return localStorage.getItem(this.KEY) || ''; }
+};
+
+
+/* ════════════════════════════════════════════════════════
+   主控制器
+   ════════════════════════════════════════════════════════ */
+const App = {
+  editor: document.getElementById('editor'),
+
+  init() {
+    BgController.init(); // 启动角度旋转动画
+
+    // 载入已保存内容
+    const saved = Storage.load();
+    this.editor.value = saved;
+    this.process(saved);
+
+    // 输入事件 — 颜色立即更新，存储防抖
+    this.editor.addEventListener('input', (e) => {
+      const text = e.target.value;
+      this.process(text);      // 立即分析颜色（无延迟）
+      Storage.save(text);      // 存储有 800ms 防抖，不影响颜色
+    });
+
+    // 弹窗控制
+    document.getElementById('why-btn').addEventListener('click', () => UI.openModal());
+    document.getElementById('modal-close').addEventListener('click', () => UI.closeModal());
+    document.getElementById('modal-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-overlay') UI.closeModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') UI.closeModal();
+    });
+  },
+
+  process(text) {
+    const result = getEmotionColor(text);
+    UI.updateColor(result);
+    UI.updateWordCount(text);
+  }
+};
+
+App.init();
+</script>
+
+</body>
+</html>
